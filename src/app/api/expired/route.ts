@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     const maxBid = body.max_bid == null ? null : Number(body.max_bid);
     if (robot && body.platform === "nicsell" && !(maxBid && maxBid >= 10)) return NextResponse.json({ error: "Prix max Nicsell requis (10 € minimum)" }, { status: 400 });
     if (robot && body.platform === "dynadot" && body.kind === "auction" && !(maxBid && maxBid > 0)) return NextResponse.json({ error: "Prix max Dynadot requis (en $)" }, { status: 400 });
-    if (robot && body.platform === "aftermarket" && body.kind === "auction" && !(maxBid && maxBid > 0)) return NextResponse.json({ error: "Prix max Aftermarket requis (en PLN)" }, { status: 400 });
+    if (robot && (body.platform === "aftermarket" || body.platform === "ddregistrar") && body.kind === "auction" && !(maxBid && maxBid > 0)) return NextResponse.json({ error: "Prix max Aftermarket requis (en PLN)" }, { status: 400 });
     update = { robot_requested: robot, max_bid: maxBid, robot_status: robot ? "pending" : "cancelled", robot_note: robot ? null : "annulé par Leo", robot_at: new Date().toISOString() };
   } else {
     const placed = !!body.placed;
