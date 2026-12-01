@@ -22,16 +22,17 @@ interface Resp { dates: string[]; date: string | null; rows: Row[] }
 
 const nf = (n: number | null | undefined) => (n == null ? "—" : Math.round(n).toLocaleString("fr-FR"));
 const CAT: Record<string, string> = { medical: "Médical", sport: "Sport", psy: "Psy" };
-const PLATFORM: Record<string, string> = { catched: "Catched", nicsell: "Nicsell", webexpire: "WebExpire", bloomup: "Bloomup", dynadot: "Dynadot", domainorder: "DomainOrder", realtime: "Realtime", dropcatch: "DropCatch", ddregistrar: "DDregistrar" };
+const PLATFORM: Record<string, string> = { catched: "Catched", nicsell: "Nicsell", webexpire: "WebExpire", bloomup: "Bloomup", dynadot: "Dynadot", domainorder: "DomainOrder", realtime: "Realtime", dropcatch: "DropCatch", ddregistrar: "DDregistrar", aftermarket: "Aftermarket" };
 const monthFr = (m: string | null | undefined) => (m ? `${m.slice(5, 7)}/${m.slice(0, 4)}` : "");
-const ROBOT = new Set(["catched", "nicsell", "dynadot", "dropcatch", "ddregistrar"]);
+const ROBOT = new Set(["catched", "nicsell", "dynadot", "dropcatch", "ddregistrar", "aftermarket"]);
 // Prix max à saisir : Nicsell (€) et enchères Dynadot ($)
-const needsMax = (s: { platform: string; kind: string }) => s.platform === "nicsell" || (s.platform === "dynadot" && s.kind === "auction");
+// Aftermarket.pl (Leo 01/12) : enchère giełda = prix max en PLN ; sinon catch (backorder)
+const needsMax = (s: { platform: string; kind: string }) => s.platform === "nicsell" || (s.platform === "dynadot" && s.kind === "auction") || (s.platform === "aftermarket" && s.kind === "auction");
 // Plateformes cochables même si Dana ne les a pas listées (Leo 24/10) : Catched + Nicsell partout, WebExpire + Bloomup pour les .fr,
 // DropCatch pour les extensions génériques (.com, .net, .org… + .cc/.tv), seules prises par DropCatch (Leo 17/11)
 const dropcatchTld = (domain: string) => { const t = domain.slice(domain.lastIndexOf(".") + 1); return t.length > 2 || t === "cc" || t === "tv"; };
 // DDregistrar pour les .pl (capture Standard 69 PLN HT, payée seulement si attrapé ; Leo 20/11)
-const extraPlatforms = (domain: string) => ["catched", "nicsell", ...(domain.endsWith(".fr") ? ["webexpire", "bloomup"] : []), ...(dropcatchTld(domain) ? ["dropcatch"] : []), ...(domain.endsWith(".pl") ? ["ddregistrar"] : [])];
+const extraPlatforms = (domain: string) => ["catched", "nicsell", ...(domain.endsWith(".fr") ? ["webexpire", "bloomup"] : []), ...(dropcatchTld(domain) ? ["dropcatch"] : []), ...(domain.endsWith(".pl") ? ["ddregistrar", "aftermarket"] : [])];
 const blankSource = (platform: string): Source => ({ platform, kind: "extra", price: null, ends_at: null, ends_at_ts: null, backorder_placed: false, robot_requested: false, max_bid: null, robot_status: null, robot_note: null });
 // Sources affichées : celles listées par Dana + les plateformes compatibles non listées (cochage manuel seulement)
 const shownSources = (r: Row) => {
@@ -386,14 +387,15 @@ export default function ExpiresPage() {
     const key = `${domain}|${s.platform}`;
     const maxBid = needsMax(s) ? Number((bids[key] ?? s.max_bid ?? "").toString().replace(",", ".")) || null : null;
     if (robot && s.platform === "nicsell" && !(maxBid && maxBid >= 10)) { toast.error("Mets d’abord ton prix max (10 € minimum)"); return; }
-    if (robot && needsMax(s) && !(maxBid && maxBid > 0)) { toast.error("Mets d’abord ton prix max en $"); return; }
+    if (robot && needsMax(s) && !(maxBid && maxBid > 0)) { toast.error(s.platform === "aftermarket" ? "Mets d’abord ton prix max en PLN" : "Mets d’abord ton prix max en $"); return; }
     patch(domain, s.platform, { robot_requested: robot, max_bid: maxBid, robot_status: robot ? "pending" : "cancelled" });
     if (await send({ action: "robot", domain, platform: s.platform, kind: s.kind, robot, max_bid: maxBid }))
       toast.success(!robot ? "Robot annulé"
-        : s.platform === "nicsell" ? `Robot : mise de ${maxBid} € max sur ${domain} 5 min avant la fin`
-        : s.platform === "dynadot" ? (s.kind === "auction" ? `Robot : mise de ${maxBid} $ max sur ${domain} 5 min avant la fin` : `Robot : backorder Dynadot sur ${domain}`)
+        : s.platform === "nicsell" ? `Robot : mise de ${maxBid} € max sur ${domain} 15 min avant la fin`
+        : s.platform === "dynadot" ? (s.kind === "auction" ? `Robot : mise de ${maxBid} $ max sur ${domain} 15 min avant la fin` : `Robot : backorder Dynadot sur ${domain}`)
         : s.platform === "dropcatch" ? `Robot : backorder DropCatch sur ${domain} (payé seulement s’il est attrapé)`
         : s.platform === "ddregistrar" ? `Robot : capture DDregistrar sur ${domain} (69 PLN HT, payée seulement si attrapé)`
+        : s.platform === "aftermarket" ? (s.kind === "auction" ? `Robot : mise de ${maxBid} PLN max sur ${domain} 15 min avant la fin` : `Robot : catch Aftermarket sur ${domain} (payé seulement si attrapé)`)
         : `Catched : rappel Telegram 1 h avant la fin pour ${domain}`);
   }
 
@@ -494,10 +496,10 @@ export default function ExpiresPage() {
                                   <span className="font-medium">{PLATFORM[s.platform] ?? s.platform}</span>
                                   <span className="text-muted-foreground">{!s.listed ? "non listé" : s.kind === "auction" ? "enchère" : "backorder"}{s.price ? ` · ${s.price}` : ""}</span>
                                 </div>
-                                {ROBOT.has(s.platform) && (s.listed || s.platform === "dropcatch" || s.platform === "ddregistrar") ? (
+                                {ROBOT.has(s.platform) && (s.listed || s.platform === "dropcatch" || s.platform === "ddregistrar" || s.platform === "aftermarket") ? (
                                   <div className="flex items-center gap-1">
                                     {needsMax(s) && (
-                                      <input type="number" min={s.platform === "nicsell" ? 10 : 1} step={1} placeholder={s.platform === "nicsell" ? "max €" : "max $"} aria-label={`Prix max ${PLATFORM[s.platform]} pour ${r.domain}`}
+                                      <input type="number" min={s.platform === "nicsell" ? 10 : 1} step={1} placeholder={s.platform === "nicsell" ? "max €" : s.platform === "aftermarket" ? "max PLN" : "max $"} aria-label={`Prix max ${PLATFORM[s.platform]} pour ${r.domain}`}
                                         className="h-6 w-16 rounded border bg-background px-1"
                                         value={bids[key] ?? (s.max_bid ?? "")}
                                         disabled={s.robot_requested}
