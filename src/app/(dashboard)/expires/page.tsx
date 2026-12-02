@@ -166,55 +166,69 @@ function AuctionsDropCatch() {
   );
 }
 
-// Résultats des 7 derniers jours (Leo 27/10) : qui a eu chaque domaine coché, et quelles plateformes nous battent le plus.
+// Mon suivi (Leo 27/10, élargi le 02/12) : TOUS les domaines cochés (backorder, enchère, posé à la main, acheter si libre),
+// toutes dates, et où on en est. Avant : 7 jours seulement et sans Regfree, d'où des domaines « disparus ».
 interface ResultRow { domain: string; list_date: string; platforms: string[]; status: string; note: string | null; winner: string | null }
-interface ResultsResp { rows: ResultRow[]; totals: { won: number; lost: number; pending: number }; winners: [string, number][] }
+interface ResultsResp { rows: ResultRow[]; totals: Record<string, number>; winners: [string, number][] }
+const SUIVI: Record<string, { text: string; cls: string }> = {
+  won: { text: "à toi", cls: "text-emerald-600 dark:text-emerald-400 font-semibold" },
+  pending: { text: "en cours", cls: "text-amber-600 dark:text-amber-400" },
+  watching: { text: "surveillé (achat si libre)", cls: "text-sky-600 dark:text-sky-400" },
+  failed: { text: "échec robot", cls: "text-red-600 dark:text-red-400" },
+  lost: { text: "perdu", cls: "text-muted-foreground" },
+};
 function Results7d() {
   const [res, setRes] = useState<ResultsResp | null>(null);
   const [open, setOpen] = useState(true);
+  const [f, setF] = useState<string>("all");
+  const [q, setQ] = useState("");
   useEffect(() => {
     fetch("/api/expired/results", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(setRes).catch(() => setRes(null));
   }, []);
   if (!res || res.rows.length === 0) return null;
-  const label: Record<string, { text: string; cls: string }> = {
-    won: { text: "à toi", cls: "text-emerald-600 dark:text-emerald-400 font-semibold" },
-    lost: { text: "perdu", cls: "text-red-600 dark:text-red-400" },
-    pending: { text: "en attente", cls: "text-amber-600 dark:text-amber-400" },
-  };
+  const rows = res.rows.filter((r) => (f === "all" || r.status === f) && (!q || r.domain.includes(q.trim().toLowerCase())));
+  const plat = (p: string) => (p === "regfree" ? "Acheter si libre" : PLATFORM[p] ?? p);
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center gap-3 space-y-0">
-        <CardTitle className="mr-auto text-base">Résultats des 7 derniers jours</CardTitle>
-        <span className="text-sm"><span className={label.won.cls}>{res.totals.won} à toi</span> · <span className={label.lost.cls}>{res.totals.lost} perdus</span> · <span className={label.pending.cls}>{res.totals.pending} en attente</span></span>
+        <CardTitle className="mr-auto text-base">Mon suivi ({res.rows.length} domaines)</CardTitle>
         <button onClick={() => setOpen((o) => !o)} className="rounded-md border px-2.5 py-1 text-sm hover:bg-muted">{open ? "Masquer" : "Afficher"}</button>
       </CardHeader>
       {open && (
         <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {["all", "won", "pending", "watching", "failed", "lost"].map((k) => (
+              <button key={k} onClick={() => setF(k)} className={`rounded-md border px-2.5 py-1 ${f === k ? "bg-muted font-semibold" : "hover:bg-muted"}`}>
+                <span className={k === "all" ? "" : SUIVI[k].cls}>{k === "all" ? "Tout" : SUIVI[k].text}</span> {k === "all" ? res.rows.length : res.totals[k] ?? 0}
+              </button>
+            ))}
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher un domaine" className="h-8 w-48" />
+          </div>
           {res.winners.length > 0 && (
             <div className="text-sm">
               <span className="text-muted-foreground">Qui nous a pris les domaines : </span>
               {res.winners.map(([w, n], i) => <span key={w}>{i > 0 && " · "}<strong>{w}</strong> {n}</span>)}
             </div>
           )}
-          <div className="overflow-x-auto">
+          <div className="max-h-[32rem] overflow-auto">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Domaine</TableHead>
-                  <TableHead>Liste du</TableHead>
+                  <TableHead>Coché le</TableHead>
                   <TableHead>Nos plateformes</TableHead>
-                  <TableHead>Résultat</TableHead>
+                  <TableHead>Où on en est</TableHead>
                   <TableHead>Détail</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {res.rows.map((r) => (
+                {rows.map((r) => (
                   <TableRow key={r.domain}>
                     <TableCell className="font-medium">{r.domain}</TableCell>
-                    <TableCell className="whitespace-nowrap text-xs">{new Date(r.list_date + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" })}</TableCell>
-                    <TableCell className="text-xs">{r.platforms.map((p) => PLATFORM[p] ?? p).join(", ")}</TableCell>
-                    <TableCell className={`text-xs ${label[r.status]?.cls ?? ""}`}>{label[r.status]?.text ?? r.status}{r.status === "lost" && r.winner ? ` — chez ${r.winner}` : ""}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{r.note ?? "pas encore vérifié (contrôle chaque heure, le lendemain de la fin)"}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs">{new Date(r.list_date + "T12:00:00").toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}</TableCell>
+                    <TableCell className="text-xs">{r.platforms.map(plat).join(", ")}</TableCell>
+                    <TableCell className={`text-xs ${SUIVI[r.status]?.cls ?? ""}`}>{SUIVI[r.status]?.text ?? r.status}{r.status === "lost" && r.winner ? ` (chez ${r.winner})` : ""}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{r.note ?? (r.status === "watching" ? "le robot l'achète dès qu'il est libre (contrôle chaque minute)" : r.status === "pending" ? "pas encore vérifié (contrôle chaque heure, le lendemain de la fin)" : "")}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
