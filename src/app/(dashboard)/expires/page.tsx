@@ -169,7 +169,7 @@ function AuctionsDropCatch() {
 // Mon suivi (Leo 27/10, élargi le 02/12) : TOUS les domaines cochés (backorder, enchère, posé à la main, acheter si libre),
 // toutes dates, et où on en est. Avant : 7 jours seulement et sans Regfree, d'où des domaines « disparus ».
 interface ResultRow { domain: string; list_date: string; platforms: string[]; status: string; note: string | null; winner: string | null }
-interface ResultsResp { rows: ResultRow[]; totals: Record<string, number>; winners: [string, number][] }
+interface ResultsResp { rows: ResultRow[]; totals: Record<string, number>; winners: [string, number, boolean][] }
 const SUIVI: Record<string, { text: string; cls: string }> = {
   won: { text: "à toi", cls: "text-emerald-600 dark:text-emerald-400 font-semibold" },
   pending: { text: "en cours", cls: "text-amber-600 dark:text-amber-400" },
@@ -207,7 +207,11 @@ function Results7d() {
           {res.winners.length > 0 && (
             <div className="text-sm">
               <span className="text-muted-foreground">Qui nous a pris les domaines : </span>
-              {res.winners.map(([w, n], i) => <span key={w}>{i > 0 && " · "}<strong>{w}</strong> {n}</span>)}
+              {res.winners.map(([w, n, absent], i) => (
+                <span key={w}>{i > 0 && " · "}<strong>{w}</strong> {n}
+                  {absent && <span className="ml-1 rounded bg-red-100 px-1 text-xs text-red-700 dark:bg-red-950 dark:text-red-300" title="Backorder où tu n'as pas de compte : à ajouter pour augmenter tes chances">pas inscrit</span>}
+                </span>
+              ))}
             </div>
           )}
           <div className="max-h-[32rem] overflow-auto">

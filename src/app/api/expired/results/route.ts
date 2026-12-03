@@ -26,7 +26,7 @@ export async function GET() {
     const status = rf
       ? (r.robot_status === "done" ? "won" : r.robot_status === "failed" ? "failed" : r.robot_status === "cancelled" ? "lost" : "watching")
       : r.robot_status === "won" ? "won" : r.robot_status === "lost" || r.robot_status === "cancelled" ? "lost" : r.robot_status === "failed" ? "failed" : "pending";
-    const winner = status === "lost" && !rf ? (r.robot_note ?? "").replace(/^parti chez\s*/i, "").trim() || null : status === "won" ? "toi" : null;
+    const winner = status === "lost" && !rf ? winnerOf(r.robot_note) : status === "won" ? "toi" : null;
     const prev = byDomain.get(r.domain);
     if (!prev) {
       byDomain.set(r.domain, { domain: r.domain, list_date: r.list_date, platforms: [r.platform], status, note: r.robot_note, winner });
@@ -36,11 +36,30 @@ export async function GET() {
     }
   }
   const rows = [...byDomain.values()].sort((a, b) => rank(b.status) - rank(a.status) || b.list_date.localeCompare(a.list_date));
-  const winners: Record<string, number> = {};
-  for (const r of rows) if (r.status === "lost" && r.winner) winners[r.winner] = (winners[r.winner] ?? 0) + 1;
+  // [qui, nb, Leo n'a pas de compte chez ce backorder] : les services à ajouter pour augmenter ses chances (Leo 03/12)
+  const winners = new Map<string, [string, number, boolean]>();
+  for (const r of rows) {
+    if (r.status !== "lost" || !r.winner) continue;
+    const w = winners.get(r.winner) ?? [r.winner, 0, /PAS inscrit/.test(r.note ?? "")];
+    w[1] += 1;
+    winners.set(r.winner, w);
+  }
   return NextResponse.json({
     rows,
     totals: Object.fromEntries(["won", "pending", "watching", "failed", "lost"].map((k) => [k, rows.filter((r) => r.status === k).length])),
-    winners: Object.entries(winners).sort((a, b) => b[1] - a[1]),
+    winners: [...winners.values()].sort((a, b) => Number(b[2]) - Number(a[2]) || b[1] - a[1]),
   });
+}
+
+// Note écrite par expires_resultats.py (Mini). Depuis le 03/12 le juge lit le registrar du whois :
+// « capté par X — … » = backorder qui a gagné ; « repris chez X — … » = propriétaire / achat classique ;
+// « parti chez X » = ancien format ou registre qui cache le registrar (d'après les DNS, moins fiable).
+function winnerOf(note: string | null): string | null {
+  const n = (note ?? "").trim();
+  const capte = n.match(/^capté par (.+?) —/);
+  if (capte) return capte[1];
+  if (/^repris chez /.test(n)) return "propriétaire / achat classique";
+  const parti = n.match(/^parti chez (.+?)(?: \(registrar caché.*)?$/);
+  if (parti) return `${parti[1]} (d'après les DNS)`;
+  return n || null;
 }
