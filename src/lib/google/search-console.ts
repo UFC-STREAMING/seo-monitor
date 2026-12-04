@@ -118,23 +118,29 @@ export class GoogleSearchConsoleClient {
     inspectionUrl: string,
     languageCode = "en-US"
   ): Promise<{ result: GscUrlInspectionResult | null; error?: string }> {
-    const token = await this.auth.getAccessToken(GSC_SCOPES);
-
-    const response = await fetch(
-      `${SEARCH_CONSOLE_API}/urlInspection/index:inspect`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          inspectionUrl,
-          siteUrl: siteProperty,
-          languageCode,
-        }),
-      }
-    );
+    let response: Response;
+    try {
+      const token = await this.auth.getAccessToken(GSC_SCOPES);
+      response = await fetch(
+        `${SEARCH_CONSOLE_API}/urlInspection/index:inspect`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            inspectionUrl,
+            siteUrl: siteProperty,
+            languageCode,
+          }),
+          // 04/12/2026 : sans délai max, une connexion Google figée bloquait le passage.
+          signal: AbortSignal.timeout(30_000),
+        }
+      );
+    } catch (e) {
+      return { result: null, error: `network: ${e instanceof Error ? e.message : String(e)}` };
+    }
 
     if (!response.ok) {
       const body = await response.text();

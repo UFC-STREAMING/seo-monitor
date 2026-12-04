@@ -14,7 +14,17 @@ interface InspectionRow {
   coverage_state: string | null;
   page_fetch_state: string | null;
   inspected_at: string;
+  published_at: string | null;
   sites: { id: string; domain: string; is_active: boolean } | null;
+}
+
+// Fiche publiée depuis plus de STALE_DAYS jours et toujours pas indexée (25/11/2026).
+const STALE_DAYS = 5;
+interface StaleFiche {
+  url: string;
+  domain: string;
+  coverage_state: string | null;
+  days: number;
 }
 
 interface SiteSummary {
@@ -32,6 +42,7 @@ export default function IndexationPage() {
   const [siteSummaries, setSiteSummaries] = useState<SiteSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [staleFiches, setStaleFiches] = useState<StaleFiche[]>([]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -66,7 +77,7 @@ export default function IndexationPage() {
       const { data, error } = await sbAny
         .from("url_inspections")
         .select(
-          "url, verdict, coverage_state, page_fetch_state, inspected_at, sites!inner(id, domain, is_active)"
+          "url, verdict, coverage_state, page_fetch_state, inspected_at, published_at, sites!inner(id, domain, is_active)"
         )
         .eq("sites.is_active", true)
         .range(from, from + PAGE_SIZE - 1);
@@ -79,6 +90,18 @@ export default function IndexationPage() {
       collected.push(...chunk);
       if (chunk.length < PAGE_SIZE) break;
     }
+
+    const nowMs = Date.now();
+    const stale: StaleFiche[] = [];
+    for (const r of collected) {
+      if (!r.sites || !r.published_at || r.verdict === "PASS") continue;
+      const days = Math.floor((nowMs - Date.parse(r.published_at)) / 86400_000);
+      if (days > STALE_DAYS) {
+        stale.push({ url: r.url, domain: r.sites.domain, coverage_state: r.coverage_state, days });
+      }
+    }
+    stale.sort((a, b) => b.days - a.days);
+    setStaleFiches(stale);
 
     const bySite = new Map<string, SiteSummary>();
     for (const r of collected) {
@@ -193,6 +216,29 @@ export default function IndexationPage() {
           </CardContent>
         </Card>
       </div>
+
+      {!loading && staleFiches.length > 0 && (
+        <Card className="border-orange-500">
+          <CardHeader>
+            <CardTitle className="text-base text-orange-600">
+              {staleFiches.length} fiche(s) publi&eacute;e(s) depuis plus de {STALE_DAYS} jours et non index&eacute;e(s)
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-1 text-sm">
+              {staleFiches.slice(0, 100).map((f) => (
+                <div key={f.url} className="flex items-center gap-2">
+                  <Badge variant="outline">{f.days} j</Badge>
+                  <a href={f.url} target="_blank" rel="noreferrer" className="hover:underline truncate">
+                    {f.url.replace(/^https?:\/\//, "")}
+                  </a>
+                  <span className="text-muted-foreground text-xs">{f.coverage_state ?? "?"}</span>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {loading && (
         <div className="text-center text-muted-foreground py-8">Loading...</div>
