@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { chooseRegistrar, REGISTRAR_LABEL } from "@/lib/expired/registrar-prices";
+import { buyableOptions, chooseRegistrar, REGISTRAR_LABEL, type Registrar } from "@/lib/expired/registrar-prices";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 // classée par trafic actuel, puis il y a 6 mois, puis pic. Catched / Nicsell : case cochée = ordre au robot du Mini
 // (Nicsell / Dynadot : robot ; Catched : rappel Telegram, pas d API). Autres plateformes : note « posé à la main ».
 
-interface Source { platform: string; kind: string; price: string | null; ends_at: string | null; ends_at_ts: string | null; backorder_placed: boolean; robot_requested: boolean; max_bid: number | null; robot_status: string | null; robot_note: string | null; listed?: boolean } // kind "extra" = plateforme cochée par Leo sans être listée par Dana
+interface Source { platform: string; kind: string; price: string | null; ends_at: string | null; ends_at_ts: string | null; backorder_placed: boolean; robot_requested: boolean; max_bid: number | null; robot_status: string | null; robot_note: string | null; registrar?: string | null; listed?: boolean } // kind "extra" = plateforme cochée par Leo sans être listée par Dana
 interface Row {
   domain: string; category?: string; label?: string | null; tld?: string | null;
   traffic_current?: number | null; traffic_6m?: number | null; traffic_peak?: number | null; peak_month?: string | null;
@@ -33,7 +33,7 @@ const needsMax = (s: { platform: string; kind: string }) => s.platform === "nics
 const dropcatchTld = (domain: string) => { const t = domain.slice(domain.lastIndexOf(".") + 1); return t.length > 2 || t === "cc" || t === "tv"; };
 // DDregistrar pour les .pl (capture Standard 69 PLN HT, payée seulement si attrapé ; Leo 20/11)
 const extraPlatforms = (domain: string) => ["catched", "nicsell", ...(domain.endsWith(".fr") ? ["webexpire", "bloomup"] : []), ...(dropcatchTld(domain) ? ["dropcatch"] : []), ...(domain.endsWith(".pl") ? ["ddregistrar", "aftermarket"] : [])];
-const blankSource = (platform: string): Source => ({ platform, kind: "extra", price: null, ends_at: null, ends_at_ts: null, backorder_placed: false, robot_requested: false, max_bid: null, robot_status: null, robot_note: null });
+const blankSource = (platform: string): Source => ({ platform, kind: "extra", price: null, ends_at: null, ends_at_ts: null, backorder_placed: false, robot_requested: false, max_bid: null, robot_status: null, robot_note: null, registrar: null });
 // Sources affichées : celles listées par Dana + les plateformes compatibles non listées (cochage manuel seulement)
 const shownSources = (r: Row) => {
   const listed = r.sources.filter((s) => s.platform !== "regfree").map((s) => ({ ...s, listed: s.kind !== "extra" }));
@@ -417,10 +417,20 @@ export default function ExpiresPage() {
         : `Catched : rappel Telegram 1 h avant la fin pour ${domain}`);
   }
 
+  async function setRegistrar(domain: string, registrar: string) {
+    const reg = registrar || null;
+    patch(domain, "regfree", { registrar: reg });
+    if (await send({ action: "registrar", domain, registrar: reg }))
+      toast.success(reg ? `Regfree : ${domain} sera acheté UNIQUEMENT chez ${REGISTRAR_LABEL[reg as Registrar]} (pas de secours)` : `Regfree : ${domain} → registrar choisi par la règle auto`);
+  }
+  const fmtEur = (n: number) => `${n.toFixed(2).replace(".", ",")} €`;
+
   async function toggleRegfree(domain: string, s: Source | undefined) {
     const watch = !s?.robot_requested;
     patch(domain, "regfree", { robot_requested: watch, robot_status: watch ? "pending" : "cancelled", robot_note: null });
-    if (await send({ action: "regfree", domain, platform: "regfree", watch })) toast.success(watch ? `Regfree : ${domain} acheté chez ${(c => c ? `${REGISTRAR_LABEL[c.registrar]} (${c.price.toFixed(2).replace(".", ",")} €)` : "le moins cher")(chooseRegistrar(domain, data?.rows.find((x) => x.domain === domain)?.category))} dès qu’il est libre` : "Surveillance regfree annulée");
+    const manual = s?.registrar as Registrar | null | undefined;
+    const label = manual ? `${REGISTRAR_LABEL[manual]} (choisi à la main)` : (c => c ? `${REGISTRAR_LABEL[c.registrar]} (${fmtEur(c.price)})` : "le moins cher")(chooseRegistrar(domain, data?.rows.find((x) => x.domain === domain)?.category));
+    if (await send({ action: "regfree", domain, platform: "regfree", watch })) toast.success(watch ? `Regfree : ${domain} acheté chez ${label} dès qu’il est libre` : "Surveillance regfree annulée");
   }
 
   return (
@@ -551,9 +561,21 @@ export default function ExpiresPage() {
                                 <input type="checkbox" checked={!!rf?.robot_requested} disabled={rf?.robot_status === "done"} onChange={() => toggleRegfree(r.domain, rf)} />
                                 <span>acheter si libre</span>
                               </label>
-                              {(() => { const c = chooseRegistrar(r.domain, r.category); return c
-                                ? <span className="whitespace-nowrap text-muted-foreground" title={c.rule}>{REGISTRAR_LABEL[c.registrar]} · {c.price.toFixed(2).replace(".", ",")} €</span>
-                                : <span className="text-muted-foreground">prix inconnu</span>; })()}
+                              {(() => {
+                                // Leo 07/12 : menu « acheter chez » ; Auto = règle niche/géo, sinon registrar imposé (sans secours)
+                                const c = chooseRegistrar(r.domain, r.category);
+                                return (
+                                  <select className="h-6 max-w-[11rem] rounded border bg-background px-1 text-xs text-muted-foreground"
+                                    value={rf?.registrar ?? ""} disabled={rf?.robot_status === "done"}
+                                    aria-label={`Registrar d’achat pour ${r.domain}`} title={rf?.registrar ? "Choisi à la main : achat UNIQUEMENT chez lui, pas de secours" : c?.rule ?? "règle auto"}
+                                    onChange={(e) => setRegistrar(r.domain, e.target.value)}>
+                                    <option value="">Auto · {c ? `${REGISTRAR_LABEL[c.registrar]} ${fmtEur(c.price)}` : "prix inconnu"}</option>
+                                    {buyableOptions(r.domain).map((o) => (
+                                      <option key={o.registrar} value={o.registrar}>{REGISTRAR_LABEL[o.registrar]} · {o.price != null ? fmtEur(o.price) : "prix ?"}</option>
+                                    ))}
+                                  </select>
+                                );
+                              })()}
                               {st && <span className={st.cls}>{st.text}</span>}
                             </div>
                           );

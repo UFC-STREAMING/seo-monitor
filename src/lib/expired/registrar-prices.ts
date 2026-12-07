@@ -73,3 +73,10 @@ export function chooseRegistrar(domain: string, category?: string | null): { reg
   const [registrar, price] = prices.sort((a, b) => a[1] - b[1])[0];
   return { registrar, price, rule: category === "sport" ? "betting = le moins cher" : nutraEuUs ? "Dynadot ne vend pas cette extension : le moins cher" : "hors Europe = le moins cher" };
 }
+
+// Leo 07/12 : registrars proposés dans le menu « acheter chez » de Regfree = ceux où le sniper du Mini sait acheter.
+export const BUYABLE: Registrar[] = ["dynadot", "ovh", "openprovider"];
+export function buyableOptions(domain: string): { registrar: Registrar; price: number | null }[] {
+  const tld = tldOf(domain);
+  return BUYABLE.filter((r) => !(BLOCKED[tld] ?? []).includes(r)).map((r) => ({ registrar: r, price: TLD_PRICES[tld]?.[r] ?? null }));
+}
