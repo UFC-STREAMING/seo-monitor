@@ -44,14 +44,28 @@ export async function GET(request: NextRequest) {
   const keywordIds = (keywords ?? []).map((k) => k.id);
 
   const since = new Date(Date.now() - 60 * 86400_000).toISOString();
-  const { data: positions } = keywordIds.length
-    ? await supabase
+  // 09/12 (Leo) : Supabase coupe a 1 000 lignes par requete. Sur 60 jours il y en a ~5 500 :
+  // tri croissant + coupure = le rapport s'arretait au 24/10 et l'agent d'amelioration
+  // a retouche holiday-prism (1er) en le croyant 11e. On pagine jusqu'au bout.
+  const positions: Array<{ keyword_id: string; position: number | null; url_found: string | null; checked_at: string }> = [];
+  if (keywordIds.length) {
+    const PAGE = 1000;
+    for (let from = 0; ; from += PAGE) {
+      const { data: page, error } = await supabase
         .from("keyword_positions")
         .select("keyword_id, position, url_found, checked_at")
         .in("keyword_id", keywordIds)
         .gte("checked_at", since)
         .order("checked_at", { ascending: true })
-    : { data: [] };
+        .order("id", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error) {
+        return NextResponse.json({ error: `keyword_positions: ${error.message}` }, { status: 500 });
+      }
+      positions.push(...(page ?? []));
+      if (!page || page.length < PAGE) break;
+    }
+  }
 
   const histByKw = new Map<string, Array<{ position: number | null; checked_at: string }>>();
   for (const p of positions ?? []) {
