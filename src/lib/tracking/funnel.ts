@@ -14,7 +14,10 @@ export interface FunnelRow {
   affiliate_detail: string | null;
   bing_impressions: number;
   bing_clicks: number;
-  sessions: number | null; // null = Clarity pas installé
+  sessions: number | null; // null = ni Umami ni Clarity
+  visit_source?: "umami" | "clarity" | null; // 18/12/2026 : Umami en priorité
+  sources?: Record<string, number>; // provenance des visites (google, bing, direct…) — Umami
+  page_go_clicks?: number; // clics bouton vus sur la page (Umami), même sans offre branchée
   sessions_ignored: number; // visites des jours de pic, retirées de sessions
   scroll_depth: number | null;
   rage_clicks: number | null;

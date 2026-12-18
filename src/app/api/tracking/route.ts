@@ -61,8 +61,17 @@ export async function GET(request: NextRequest) {
     const sum = (src: string, k: keyof (typeof daily)[number]) =>
       mine.filter((d) => d.source === src).reduce((a, d) => a + Number(d[k] ?? 0), 0);
     const clarity = mine.filter((d) => d.source === "clarity");
+    // 18/12/2026 (Leo) : visites mesurées par Umami (tous les EMD) ; Clarity seulement en secours.
+    const umami = mine.filter((d) => d.source === "umami");
+    const vis = umami.length ? umami : clarity;
+    const sources: Record<string, number> = {};
+    for (const d of umami) {
+      for (const [k, v] of Object.entries(((d.extra ?? {}) as { sources?: Record<string, number> }).sources ?? {})) {
+        sources[k] = (sources[k] ?? 0) + Number(v);
+      }
+    }
     const kw = kwBySite.get(s.id);
-    const visits = splitSpikes(clarity.map((d) => Number(d.sessions ?? 0)));
+    const visits = splitSpikes(vis.map((d) => Number(d.sessions ?? 0)));
     const base = {
       site_id: s.id,
       domain: s.domain,
@@ -75,11 +84,14 @@ export async function GET(request: NextRequest) {
       affiliate_detail: s.affiliate_detail ?? null,
       bing_impressions: sum("bing", "impressions"),
       bing_clicks: sum("bing", "clicks"),
-      sessions: clarity.length ? visits.kept : null,
+      sessions: vis.length ? visits.kept : null,
       sessions_ignored: visits.ignored,
-      scroll_depth: clarity.length
-        ? clarity.reduce((a, d) => a + Number(d.scroll_depth ?? 0), 0) / clarity.length
+      scroll_depth: vis.length
+        ? vis.reduce((a, d) => a + Number(d.scroll_depth ?? 0), 0) / vis.length
         : null,
+      visit_source: (umami.length ? "umami" : clarity.length ? "clarity" : null) as FunnelRow["visit_source"],
+      sources,
+      page_go_clicks: umami.reduce((a, d) => a + Number(d.go_clicks ?? 0), 0),
       rage_clicks: clarity.length ? sum("clarity", "rage_clicks") : null,
       go_clicks: sum("everflow", "go_clicks"),
       go_invalid: sum("everflow", "go_invalid"),
@@ -134,5 +146,18 @@ export async function GET(request: NextRequest) {
     top_texts: topTexts,
     features: compareFeatures(rows, featureMap),
   };
-  return NextResponse.json({ days, totals, analysis, insights, last_bing_date: lastBing, clarity_sites: new Set(daily.filter((d) => d.source === "clarity").map((d) => d.site_id)).size, rows });
+  // Provenance des visites et zones des clics bouton, tous EMD confondus (Umami)
+  const sourcesTotal: Record<string, number> = {};
+  const zonesGo: Record<string, number> = {};
+  for (const d of daily.filter((x) => x.source === "umami")) {
+    const ex = (d.extra ?? {}) as { sources?: Record<string, number>; zones_go?: Record<string, number> };
+    for (const [k, v] of Object.entries(ex.sources ?? {})) sourcesTotal[k] = (sourcesTotal[k] ?? 0) + Number(v);
+    for (const [k, v] of Object.entries(ex.zones_go ?? {})) zonesGo[k] = (zonesGo[k] ?? 0) + Number(v);
+  }
+  const visitSites = new Set(daily.filter((d) => d.source === "umami" || d.source === "clarity").map((d) => d.site_id)).size;
+  const umamiSites = new Set(daily.filter((d) => d.source === "umami").map((d) => d.site_id)).size;
+  return NextResponse.json({
+    days, totals, analysis, insights: { ...insights, sources: sourcesTotal, zones_go: zonesGo },
+    last_bing_date: lastBing, clarity_sites: visitSites, umami_sites: umamiSites, rows,
+  });
 }

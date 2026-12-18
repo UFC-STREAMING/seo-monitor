@@ -18,6 +18,7 @@ interface Row {
   position: number | null; position_checked: boolean; affiliate_status: string | null;
   bing_impressions: number; bing_clicks: number; sessions: number | null; scroll_depth: number | null;
   go_clicks: number; go_invalid: number; go_bots: number; conversions: number; revenue_usd: number; findings: Finding[];
+  visit_source?: "umami" | "clarity" | null; sources?: Record<string, number>; page_go_clicks?: number;
 }
 interface Opportunity { site_id: string; domain: string; stage: "bouton" | "vente"; monthly_usd: number; confidence: "sure" | "probable" | "early"; explanation: string }
 interface FeatureCmp {
@@ -34,17 +35,23 @@ interface Resp {
     split: { position: string; clicks: number; share: number; mobile: number }[];
     top_texts: { text: string; clicks: number }[];
     features: FeatureCmp[];
+    sources?: Record<string, number>;
+    zones_go?: Record<string, number>;
   };
   analysis: {
     benchmarks: { click_rate: number | null; conversion_rate: number | null; usd_per_sale: number; sites_click_rate: number; sites_conversion_rate: number };
     opportunities: Opportunity[];
   };
-  days: number; last_bing_date: string | null; clarity_sites: number;
+  days: number; last_bing_date: string | null; clarity_sites: number; umami_sites?: number;
   totals: { bing_impressions: number; bing_clicks: number; sessions: number; go_clicks: number; go_bots: number; conversions: number; revenue_usd: number };
   rows: Row[];
 }
 
 const nf = (n: number) => n.toLocaleString("fr-FR");
+// Provenance des visites (Umami) : « Google 3 · Bing 1 · direct 2 »
+const SRC_LABEL: Record<string, string> = { google: "Google", bing: "Bing", direct: "direct", "autres moteurs": "autres moteurs", "réseaux sociaux": "réseaux", "autres sites": "liens" };
+const provenance = (s: Record<string, number>) =>
+  Object.entries(s).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${SRC_LABEL[k] ?? k} ${nf(v)}`).join(" · ");
 
 type CleTri = "position" | "bing_impressions" | "bing_clicks" | "sessions" | "go_clicks" | "taux" | "conversions" | "revenue_usd";
 function EnteteTri({ cle, children, className, tri, onTri }: { cle: CleTri; children: React.ReactNode; className?: string; tri: { cle: CleTri; desc: boolean } | null; onTri: (c: CleTri) => void }) {
@@ -120,7 +127,7 @@ export default function TrackingPage() {
     ? [
         { label: "Impressions Bing/Yahoo", value: nf(t.bing_impressions) },
         { label: "Clics Bing/Yahoo", value: nf(t.bing_clicks) },
-        { label: "Visites (Clarity)", value: data!.clarity_sites ? nf(t.sessions) : "—" },
+        { label: "Visites (Umami)", value: data!.clarity_sites ? nf(t.sessions) : "—" },
         { label: `Clics bouton humains (+${nf(t.go_bots)} robots exclus)`, value: nf(t.go_clicks) + (data!.clarity_sites && t.sessions ? ` · ${((t.go_clicks / t.sessions) * 100).toFixed(1)} %` : "") },
         { label: "Ventes", value: nf(t.conversions) },
         { label: "Revenus", value: `${nf(Math.round(t.revenue_usd))} $` },
@@ -161,9 +168,20 @@ export default function TrackingPage() {
       {data && (
         <p className="text-xs text-muted-foreground">
           Bing : {data.last_bing_date ? `données jusqu'au ${new Date(data.last_bing_date).toLocaleDateString("fr-FR")}` : "en attente (≈48 h après la vérification du 09/10)"}
-          {" · "}Clarity : {data.clarity_sites ? `${data.clarity_sites} site(s)` : "pas encore installé"}
+          {" · "}Visites : Umami sur {data.umami_sites ?? 0} site(s){data.clarity_sites > (data.umami_sites ?? 0) ? `, Clarity en secours sur ${data.clarity_sites - (data.umami_sites ?? 0)}` : ""}
           {" · "}Google : position seulement (pas de Search Console sur les EMD)
         </p>
+      )}
+
+      {data?.insights.sources && Object.keys(data.insights.sources).length > 0 && (
+        <Card>
+          <CardContent className="py-4 space-y-1 text-sm">
+            <p><span className="font-medium">D'où viennent les visiteurs (Umami) :</span> {provenance(data.insights.sources)}</p>
+            {data.insights.zones_go && Object.keys(data.insights.zones_go).length > 0 && (
+              <p><span className="font-medium">Où ils cliquent sur le bouton (section de la page) :</span> {provenance(data.insights.zones_go)}</p>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {data && (
@@ -312,9 +330,18 @@ export default function TrackingPage() {
                       <TableCell><Pos r={r} /></TableCell>
                       <TableCell className="text-right">{nf(r.bing_impressions)}</TableCell>
                       <TableCell className="text-right">{nf(r.bing_clicks)}</TableCell>
-                      <TableCell className="text-right">{r.sessions === null ? <span className="text-muted-foreground">—</span> : nf(r.sessions)}</TableCell>
+                      <TableCell className="text-right">
+                        {r.sessions === null ? <span className="text-muted-foreground">—</span> : nf(r.sessions)}
+                        {r.sources && Object.keys(r.sources).length > 0 && (
+                          <div className="text-xs text-muted-foreground whitespace-nowrap">{provenance(r.sources)}</div>
+                        )}
+                      </TableCell>
                       <TableCell className="text-right">
                         {nf(r.go_clicks)}
+                        {/* 18/12 : clics vus sur la page par Umami, même quand aucune offre n'est branchée */}
+                        {(r.page_go_clicks ?? 0) > 0 && (r.page_go_clicks ?? 0) !== r.go_clicks && (
+                          <div className="text-xs text-muted-foreground">{nf(r.page_go_clicks ?? 0)} sur la page</div>
+                        )}
                         {(r.go_bots > 0 || r.go_invalid > 0) && (
                           <div className="text-xs text-muted-foreground">
                             {r.go_bots > 0 && `${nf(r.go_bots)} robots`}
