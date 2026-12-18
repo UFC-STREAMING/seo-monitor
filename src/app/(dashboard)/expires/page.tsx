@@ -17,11 +17,12 @@ interface Row {
   domain: string; category?: string; label?: string | null; tld?: string | null;
   traffic_current?: number | null; traffic_6m?: number | null; traffic_peak?: number | null; peak_month?: string | null;
   traffic_series?: { m: string; v: number }[] | null; traffic_checked_at?: string | null; sources: Source[];
+  trustpilot_rating?: number | null; trustpilot_reviews?: number | null; trustpilot_slug?: string | null; trustpilot_name?: string | null;
 }
 interface Resp { dates: string[]; date: string | null; rows: Row[] }
 
 const nf = (n: number | null | undefined) => (n == null ? "—" : Math.round(n).toLocaleString("fr-FR"));
-const CAT: Record<string, string> = { medical: "Médical", sport: "Sport", psy: "Psy" };
+const CAT: Record<string, string> = { medical: "Médical", sport: "Sport", psy: "Psy", trustpilot: "Trustpilot" };
 const PLATFORM: Record<string, string> = { catched: "Catched", nicsell: "Nicsell", webexpire: "WebExpire", bloomup: "Bloomup", dynadot: "Dynadot", domainorder: "DomainOrder", realtime: "Realtime", dropcatch: "DropCatch", ddregistrar: "DDregistrar", aftermarket: "Aftermarket" };
 const monthFr = (m: string | null | undefined) => (m ? `${m.slice(5, 7)}/${m.slice(0, 4)}` : "");
 const ROBOT = new Set(["catched", "nicsell", "dynadot", "dropcatch", "ddregistrar", "aftermarket"]);
@@ -333,11 +334,11 @@ function WeekView({ date }: { date: string }) {
 export default function ExpiresPage() {
   const [data, setData] = useState<Resp | null>(null);
   const [date, setDate] = useState<string>("");
-  const [cat, setCat] = useState<"all" | "medical" | "sport">(() => {
-    // Lien direct : /expires?cat=medical ou ?cat=sport
+  const [cat, setCat] = useState<"all" | "medical" | "sport" | "trustpilot">(() => {
+    // Lien direct : /expires?cat=medical, ?cat=sport ou ?cat=trustpilot
     if (typeof window === "undefined") return "all";
     const c = new URLSearchParams(window.location.search).get("cat");
-    return c === "medical" || c === "sport" ? c : "all";
+    return c === "medical" || c === "sport" || c === "trustpilot" ? c : "all";
   });
   const [q, setQ] = useState("");
   const [withTraffic, setWithTraffic] = useState(false);
@@ -366,10 +367,13 @@ export default function ExpiresPage() {
 
   const rows = useMemo(() => {
     // Psy : Leo n'en veut pas (22/10), jamais affiché
+    // Onglet Trustpilot (Leo 15/12) : tout domaine du jour qui a une fiche Trustpilot, quelle que soit sa catégorie
     const list = (data?.rows ?? []).filter((r) => r.category !== "psy" &&
-      (cat === "all" || r.category === cat) &&
+      (cat === "all" || (cat === "trustpilot" ? r.trustpilot_reviews != null : r.category === cat)) &&
       (!q || r.domain.includes(q.toLowerCase()) || (r.label ?? "").toLowerCase().includes(q.toLowerCase())) &&
       (!withTraffic || (r.traffic_peak ?? 0) > 0));
+    if (cat === "trustpilot") return list.sort((a, b) =>
+      (b.trustpilot_reviews ?? 0) - (a.trustpilot_reviews ?? 0) || (b.trustpilot_rating ?? 0) - (a.trustpilot_rating ?? 0) || a.domain.localeCompare(b.domain));
     return list.sort((a, b) =>
       (b.traffic_current ?? 0) - (a.traffic_current ?? 0) ||
       (b.traffic_6m ?? 0) - (a.traffic_6m ?? 0) ||
@@ -378,8 +382,13 @@ export default function ExpiresPage() {
   }, [data, cat, q, withTraffic]);
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: 0, medical: 0, sport: 0 };
-    for (const r of data?.rows ?? []) { if (r.category === "psy") continue; c.all++; c[r.category ?? "medical"] = (c[r.category ?? "medical"] ?? 0) + 1; }
+    const c: Record<string, number> = { all: 0, medical: 0, sport: 0, trustpilot: 0 };
+    for (const r of data?.rows ?? []) {
+      if (r.category === "psy") continue;
+      c.all++;
+      if (r.category !== "trustpilot") c[r.category ?? "medical"] = (c[r.category ?? "medical"] ?? 0) + 1;
+      if (r.trustpilot_reviews != null) c.trustpilot++;
+    }
     return c;
   }, [data]);
 
@@ -468,7 +477,7 @@ export default function ExpiresPage() {
             {(data?.dates ?? []).map((d) => <option key={d} value={d}>{new Date(d + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" })}</option>)}
           </select>
           <div className="flex gap-1">
-            {(["all", "medical", "sport"] as const).map((c) => (
+            {(["all", "medical", "sport", "trustpilot"] as const).map((c) => (
               <button key={c} onClick={() => { setCat(c); window.history.replaceState(null, "", c === "all" ? "/expires" : `/expires?cat=${c}`); }} className={`rounded-md border px-2.5 py-1 text-sm ${cat === c ? "bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}>
                 {c === "all" ? "Tous" : CAT[c]} <span className="opacity-70">{counts[c] ?? 0}</span>
               </button>
@@ -503,8 +512,14 @@ export default function ExpiresPage() {
                         <div className="flex items-center gap-2">
                           <a href={`https://web.archive.org/web/2024*/${r.domain}`} target="_blank" rel="noreferrer" className="font-medium hover:underline">{r.domain}</a>
                           <Badge variant="outline" className="text-[10px]">{CAT[r.category ?? ""] ?? r.category}</Badge>
+                          {r.trustpilot_reviews != null && (
+                            <a href={`https://www.trustpilot.com/review/${r.trustpilot_slug ?? r.domain}`} target="_blank" rel="noreferrer" title={`Fiche Trustpilot${r.trustpilot_name ? ` : ${r.trustpilot_name}` : ""}`}
+                              className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 hover:underline dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                              ★ {r.trustpilot_rating != null ? String(r.trustpilot_rating).replace(".", ",") : "?"} · {nf(r.trustpilot_reviews)} avis
+                            </a>
+                          )}
                         </div>
-                        {r.label && <div className="text-xs text-muted-foreground">{r.label}</div>}
+                        {(r.label || r.trustpilot_name) && <div className="text-xs text-muted-foreground">{r.label ?? `Trustpilot : ${r.trustpilot_name}`}</div>}
                       </TableCell>
                       <TableCell className="text-right font-semibold tabular-nums">{r.traffic_checked_at ? nf(r.traffic_current) : <span className="text-xs text-muted-foreground">à relever</span>}</TableCell>
                       <TableCell className="text-right tabular-nums">{r.traffic_checked_at ? nf(r.traffic_6m) : ""}</TableCell>

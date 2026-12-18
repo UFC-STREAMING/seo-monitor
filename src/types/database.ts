@@ -68,8 +68,8 @@ export interface Database {
         Relationships: [];
       };
       expired_domains: {
-        Row: { domain: string; category: string; label: string | null; tld: string | null; traffic_current: number | null; traffic_6m: number | null; traffic_peak: number | null; peak_month: string | null; traffic_series: { m: string; v: number }[] | null; traffic_checked_at: string | null; first_seen: string; last_seen: string };
-        Insert: { domain: string; category?: string; label?: string | null; tld?: string | null; traffic_current?: number | null; traffic_6m?: number | null; traffic_peak?: number | null; peak_month?: string | null; traffic_series?: { m: string; v: number }[] | null; traffic_checked_at?: string | null; first_seen?: string; last_seen?: string };
+        Row: { domain: string; category: string; label: string | null; tld: string | null; traffic_current: number | null; traffic_6m: number | null; traffic_peak: number | null; peak_month: string | null; traffic_series: { m: string; v: number }[] | null; traffic_checked_at: string | null; first_seen: string; last_seen: string; trustpilot_rating: number | null; trustpilot_reviews: number | null; trustpilot_slug: string | null; trustpilot_name: string | null; trustpilot_checked_at: string | null };
+        Insert: { domain: string; category?: string; label?: string | null; tld?: string | null; traffic_current?: number | null; traffic_6m?: number | null; traffic_peak?: number | null; peak_month?: string | null; traffic_series?: { m: string; v: number }[] | null; traffic_checked_at?: string | null; first_seen?: string; last_seen?: string; trustpilot_rating?: number | null; trustpilot_reviews?: number | null; trustpilot_slug?: string | null; trustpilot_name?: string | null; trustpilot_checked_at?: string | null };
         Update: Partial<Database["public"]["Tables"]["expired_domains"]["Insert"]>;
         Relationships: [];
       };
@@ -77,6 +77,24 @@ export interface Database {
         Row: { id: number; list_date: string; domain: string; platform: string; kind: string; price: string | null; ends_at: string | null; backorder_placed: boolean; placed_at: string | null; created_at: string; robot_requested: boolean; max_bid: number | null; robot_status: string | null; robot_note: string | null; robot_at: string | null; ends_at_ts: string | null; registrar: string | null };
         Insert: { id?: number; list_date: string; domain: string; platform: string; kind?: string; price?: string | null; ends_at?: string | null; backorder_placed?: boolean; placed_at?: string | null; created_at?: string; robot_requested?: boolean; max_bid?: number | null; robot_status?: string | null; robot_note?: string | null; robot_at?: string | null; ends_at_ts?: string | null; registrar?: string | null };
         Update: Partial<Database["public"]["Tables"]["expired_listings"]["Insert"]>;
+        Relationships: [];
+      };
+      expired_roi: {
+        Row: { domain: string; segment: "nutra" | "cod"; status: string | null; bought_at: string | null; purchase_eur: number | null; purchase_source: string | null; purchase_manual: boolean; renewal_eur: number; renewal_manual: boolean; ai_usd: number; notes: string | null; synced_at: string | null; updated_at: string };
+        Insert: { domain: string; segment: "nutra" | "cod"; status?: string | null; bought_at?: string | null; purchase_eur?: number | null; purchase_source?: string | null; purchase_manual?: boolean; renewal_eur?: number; renewal_manual?: boolean; ai_usd?: number; notes?: string | null; synced_at?: string | null; updated_at?: string };
+        Update: { segment?: "nutra" | "cod"; status?: string | null; bought_at?: string | null; purchase_eur?: number | null; purchase_source?: string | null; purchase_manual?: boolean; renewal_eur?: number; renewal_manual?: boolean; ai_usd?: number; notes?: string | null; synced_at?: string | null; updated_at?: string };
+        Relationships: [];
+      };
+      expired_revenue: {
+        Row: { domain: string; date: string; network: string; conversions: number; revenue_usd: number };
+        Insert: { domain: string; date: string; network: string; conversions?: number; revenue_usd?: number };
+        Update: { conversions?: number; revenue_usd?: number };
+        Relationships: [];
+      };
+      drcash_stream_sites: {
+        Row: { stream_code: string; site_domain: string; synced_at: string };
+        Insert: { stream_code: string; site_domain: string; synced_at?: string };
+        Update: { site_domain?: string; synced_at?: string };
         Relationships: [];
       };
       fiche_networks: {

@@ -15,17 +15,19 @@ export const maxDuration = 300;
 //     "category": "medical" | "sport",
 //     "label": "radiologie",                   // type + ville en français
 //     "sources": [{ "platform": "catched", "kind": "backorder" | "auction", "price": "40 € HT", "ends_at": "2026-10-22 00:00" }],
-//     "traffic_series": [{ "m": "2026-09", "v": 120 }]   // optionnel : trafic déjà relevé, évite de repayer
+//     "traffic_series": [{ "m": "2026-09", "v": 120 }],  // optionnel : trafic déjà relevé, évite de repayer
+//     "trustpilot": { "rating": 4.8, "reviews": 360, "slug": "www.x.co.uk", "name": "Matthew's Foods" }  // optionnel (Leo 15/12) : push_trustpilot_expires.py
 //   }],
 //   "fetch_traffic": true                       // défaut true : relève le trafic des domaines jamais relevés ou relevés il y a > 7 jours
 // }
 // Idempotent : renvoyer la même liste met à jour prix / fins sans toucher aux cases « backorder posé ».
 const PLATFORMS = new Set(["catched", "nicsell", "webexpire", "bloomup", "dynadot", "domainorder", "realtime", "dropcatch", "ddregistrar", "aftermarket"]);
-const CATEGORIES = new Set(["medical", "psy", "sport"]);
+const CATEGORIES = new Set(["medical", "psy", "sport", "trustpilot"]);
 const STALE_MS = 7 * 24 * 3600 * 1000;
 
 type Source = { platform?: string; kind?: string; price?: string | null; ends_at?: string | null };
-type InDomain = { domain?: string; category?: string; label?: string | null; sources?: Source[]; traffic_series?: { m: string; v: number }[] };
+type Trustpilot = { rating?: number | null; reviews?: number | null; slug?: string | null; name?: string | null };
+type InDomain = { domain?: string; category?: string; label?: string | null; sources?: Source[]; traffic_series?: { m: string; v: number }[]; trustpilot?: Trustpilot };
 
 export async function POST(request: NextRequest) {
   if (request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -55,9 +57,9 @@ export async function POST(request: NextRequest) {
 
   const supabase = createAdminClient();
   const names = domains.map((d) => d.domain);
-  const known = new Map<string, { first_seen: string; traffic_checked_at: string | null }>();
+  const known = new Map<string, { first_seen: string; traffic_checked_at: string | null; category: string | null; label: string | null }>();
   for (let i = 0; i < names.length; i += 500) {
-    const { data } = await supabase.from("expired_domains").select("domain, first_seen, traffic_checked_at").in("domain", names.slice(i, i + 500));
+    const { data } = await supabase.from("expired_domains").select("domain, first_seen, traffic_checked_at, category, label").in("domain", names.slice(i, i + 500));
     for (const r of data ?? []) known.set(r.domain, r);
   }
 
@@ -72,10 +74,16 @@ export async function POST(request: NextRequest) {
 
   const rows = domains.map((d) => {
     const t = given.get(d.domain);
+    const k = known.get(d.domain);
+    let category = CATEGORIES.has(String(d.category)) ? String(d.category) : "medical";
+    // Un domaine déjà classé médical / sport le reste : Trustpilot n'est qu'une info en plus (colonnes trustpilot_*)
+    if (category === "trustpilot" && k?.category && k.category !== "trustpilot") category = k.category;
+    const tp = d.trustpilot;
     return {
       domain: d.domain,
-      category: CATEGORIES.has(String(d.category)) ? String(d.category) : "medical",
-      label: d.label ?? null,
+      category,
+      label: d.label ?? k?.label ?? null,
+      ...(tp ? { trustpilot_rating: tp.rating ?? null, trustpilot_reviews: tp.reviews ?? null, trustpilot_slug: tp.slug ?? null, trustpilot_name: tp.name ?? null, trustpilot_checked_at: now } : {}),
       tld: d.domain.slice(d.domain.indexOf(".")),
       first_seen: known.get(d.domain)?.first_seen ?? date,
       last_seen: date,

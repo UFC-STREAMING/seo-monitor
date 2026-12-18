@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
   const info = new Map<string, Record<string, unknown>>();
   for (let i = 0; i < names.length; i += 500) {
     const { data } = await admin.from("expired_domains")
-      .select("domain, category, label, tld, traffic_current, traffic_6m, traffic_peak, peak_month, traffic_series, traffic_checked_at, first_seen")
+      .select("domain, category, label, tld, traffic_current, traffic_6m, traffic_peak, peak_month, traffic_series, traffic_checked_at, first_seen, trustpilot_rating, trustpilot_reviews, trustpilot_slug, trustpilot_name")
       .in("domain", names.slice(i, i + 500));
     for (const r of data ?? []) info.set(r.domain, r);
   }
