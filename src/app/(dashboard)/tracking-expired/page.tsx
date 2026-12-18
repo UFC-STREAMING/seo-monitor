@@ -6,7 +6,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Activity, AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
-import { ExpiredRoi } from "@/components/tracking/expired-roi";
 
 // Entonnoir des sites expirés nutra (Leo 12/10/2026) : Search Console par fiche → ventes Everflow.
 
@@ -57,7 +56,6 @@ export default function TrackingExpiredPage() {
           ))}
         </div>
       </div>
-      <ExpiredRoi />
       {error && <p className="text-sm text-red-600">{error}</p>}
       {!data ? <p className="text-sm text-muted-foreground">Chargement (ventes Everflow + Search Console)…</p> : (
         <>
